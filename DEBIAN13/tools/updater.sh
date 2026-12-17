@@ -119,6 +119,8 @@ if ! command -v bc &> /dev/null; then
     fi
 fi
 
+grep -q 'APT::Periodic::Update-Package-Lists "1";' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null && grep -q 'APT::Periodic::Unattended-Upgrade "1";' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null && sudo apt-get update && sudo apt-get install -y unattended-upgrades
+
 OP_DIR="/etc/1002xOPERATOR"
 OP_TMP="/tmp/1002xOPERATOR_update"
 OP_URL="https://github.com/x-FK-x/1002xOPERATOR/archive/refs/heads/main.zip"
