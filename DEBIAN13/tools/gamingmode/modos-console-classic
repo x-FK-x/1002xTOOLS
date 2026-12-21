@@ -327,6 +327,7 @@ def check_modos():
 
 
 def refresh_status():
+    import traceback
     if not REFRESH_LOCK.acquire(blocking=False):
         return
     try:
@@ -334,6 +335,9 @@ def refresh_status():
         result = {"apt": check_apt(), "flatpak": check_flatpak(), "modos": modos, "modos_detail": detail}
         with STATUS_LOCK:
             STATUS.update(result)
+        log("refresh: apt=%s flatpak=%s modos=%s" % (result["apt"], result["flatpak"], result["modos"]))
+    except Exception:
+        log("refresh failed:\n%s" % traceback.format_exc())
     finally:
         REFRESH_LOCK.release()
 
