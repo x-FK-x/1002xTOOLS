@@ -1,6 +1,7 @@
 # Gaming Mode options
 # optional|flatpak-id|Display name|group (emulator or app)
 # launcher|id|Display name|launcher file in this folder (empty = original installed launcher)
+rev|1
 optional|org.libretro.RetroArch|RetroArch|emulator
 optional|org.ppsspp.PPSSPP|PPSSPP|emulator
 launcher|classic|Classic|

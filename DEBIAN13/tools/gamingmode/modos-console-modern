@@ -56,6 +56,50 @@ STATUS_LOCK = threading.Lock()
 REFRESH_LOCK = threading.Lock()
 
 
+DESIGN_CONF = os.path.join(os.path.expanduser("~"), ".config/modos-console/design")
+DESIGN_PATHS = {
+    "classic": "/usr/local/bin/modos-console",
+    "modern": "/etc/modos/tools/gamingmode/modos-console-modern",
+    "bold": "/etc/modos/tools/gamingmode/modos-console-bold",
+    "carousel": "/etc/modos/tools/gamingmode/modos-console-carousel",
+}
+DESIGN_NAMES = [("classic", "Classic"), ("modern", "Modern"), ("bold", "Bold"), ("carousel", "Carousel")]
+
+
+def design_available(cid):
+    p = DESIGN_PATHS[cid]
+    return os.path.isfile(p) and os.access(p, os.X_OK)
+
+
+def design_current():
+    try:
+        with open(DESIGN_CONF, encoding="utf-8") as f:
+            cid = f.read().strip()
+    except OSError:
+        return "classic"
+    return cid if cid in DESIGN_PATHS and design_available(cid) else "classic"
+
+
+def design_switch(cid):
+    os.makedirs(os.path.dirname(DESIGN_CONF), exist_ok=True)
+    with open(DESIGN_CONF, "w", encoding="utf-8") as f:
+        f.write(cid + "\n")
+    path = DESIGN_PATHS[cid]
+    os.environ["MODOS_DESIGN_ACTIVE"] = cid
+    pygame.quit()
+    os.execv(path, [path])
+
+
+def design_hook(own):
+    if os.environ.get("MODOS_DESIGN_ACTIVE"):
+        return
+    cur = design_current()
+    if cur != own:
+        os.environ["MODOS_DESIGN_ACTIVE"] = cur
+        os.execv(DESIGN_PATHS[cur], [DESIGN_PATHS[cur]])
+
+
+
 def item(label, cmd=None, bridge=False, group="menu", sub="", icon=None):
     return {
         "label": label,
@@ -357,6 +401,7 @@ def root_items():
     items = [
         item("Games", "@games", False, "menu", "Steam, Lutris and Heroic libraries"),
         item("Stores", "@stores", False, "menu", "Steam, Lutris and Heroic"),
+        item("Design", "@design", False, "menu", "Launcher style"),
     ]
     if any(a["group"] == "emulator" for a in apps):
         items.append(item("Emulators", "@emulators", False, "menu", "Installed emulators"))
@@ -382,6 +427,9 @@ def submenu(cmd):
         return [a for a in app_list() if a["group"] == "app"] or [empty("No apps installed")]
     if cmd == "@updates":
         return updates_items()
+    if cmd == "@design":
+        cur = design_current()
+        return [item(("> " if c == cur else "  ") + name, "@set:" + c, False, "menu", "Active" if c == cur else "") for c, name in DESIGN_NAMES if design_available(c)] or [empty("No designs installed")]
     return [empty("Nothing here")]
 
 
@@ -667,6 +715,8 @@ def main():
                 message = "Checking for updates..."
                 message_ok = True
                 message_until = time.time() + 3
+            elif it["cmd"].startswith("@set:"):
+                design_switch(it["cmd"][5:])
             elif it["cmd"].startswith("@"):
                 if it["cmd"] == "@updates":
                     start_refresh()
@@ -688,6 +738,9 @@ def main():
         shown = message if time.time() < message_until else ""
         draw(screen, fonts, title, current, sel, shown, message_ok)
         clock.tick(30)
+
+
+design_hook("modern")
 
 
 if __name__ == "__main__":
