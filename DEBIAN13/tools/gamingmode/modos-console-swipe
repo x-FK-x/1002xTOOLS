@@ -384,7 +384,7 @@ def updates_items():
     if os.path.exists(UPDATER):
         mo = st["modos"]
         label = "1002xTOOLS: unknown" if mo is None else ("1002xTOOLS: up to date" if not mo else "1002xTOOLS: update available")
-        modos_item = item(label, MODOS_CMD if mo else None, True, "update", "Runs 1002xUPDATES in a terminal, password needs keyboard", "modos")
+        modos_item = item(label, MODOS_CMD if mo else None, True, "update", "Runs 1002xUPDATES in a terminal", "modos")
         modos_item["check"] = "modos"
         items.append(modos_item)
 

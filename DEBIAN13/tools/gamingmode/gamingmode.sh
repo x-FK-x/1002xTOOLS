@@ -20,6 +20,25 @@ LAUNCHER_CHANGED=0
 REV=$(awk -F'|' '$1=="rev"{print $2; exit}' "$GM_OPTIONS" 2>/dev/null | tr -d '[:space:]')
 [[ -n "$REV" ]] || REV=0
 
+UPDATER_SUDO=/etc/sudoers.d/modos-updater
+
+ensure_updater_sudo() {
+    local user="${SUDO_USER:-}"
+    [[ -n "$user" && "$user" != root ]] || { echo "[gaming] WARNING: no sudo user, updater sudo rule not written"; return 0; }
+    local rule="$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/updater.sh"
+    if [[ -f "$UPDATER_SUDO" ]] && grep -qxF "$rule" "$UPDATER_SUDO"; then
+        return 0
+    fi
+    printf '%s\n' "$rule" > "$UPDATER_SUDO"
+    chmod 440 "$UPDATER_SUDO"
+    if visudo -cf "$UPDATER_SUDO" >/dev/null 2>&1; then
+        echo "[gaming] Updater runs without password for $user"
+    else
+        rm -f "$UPDATER_SUDO"
+        echo "[gaming] WARNING: updater sudo rule invalid, removed"
+    fi
+}
+
 update_pygame() {
     echo "[gaming] Updating pygame..."
     "$GM_VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade pygame || { echo "[gaming] FAILED: pygame update"; return 1; }
@@ -106,6 +125,7 @@ ask_user() {
     esac
 }
 
+ensure_updater_sudo
 update_pygame || exit 1
 
 read_state
