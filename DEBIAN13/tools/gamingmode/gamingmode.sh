@@ -11,7 +11,7 @@ MENU_OPTIONAL_LABEL="Optional software"
 MENU_LAUNCHER_TAG="launcher"
 MENU_LAUNCHER_LABEL="Launcher style"
 MENU_UPDATE_TAG="update"
-MENU_UPDATE_LABEL="Update now"
+MENU_UPDATE_LABEL="Update pygame"
 MENU_BACK_TAG="back"
 MENU_BACK_LABEL="Back"
 OPT_PROMPT="Select optional software (installed = checked):"
@@ -34,10 +34,7 @@ MODE="${1:-menu}"
 
 GM_USER="${SUDO_USER:-}"
 if [[ -z "$GM_USER" || "$GM_USER" == root ]]; then
-    GM_USER=""
-    for d in /home/*/; do
-        [[ -d "${d}.var/app" ]] && { GM_USER=$(basename "$d"); break; }
-    done
+    GM_USER=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 && $7 !~ /nologin|false/ {print $1; exit}')
 fi
 [[ -n "$GM_USER" ]] || { echo "[gaming] No user with Flatpak data found"; exit 1; }
 
@@ -93,11 +90,14 @@ ensure_classic_backup() {
 }
 
 update_all() {
-    echo "[gaming] Updating Flatpak apps for $GM_USER..."
-    fp update --user -y --noninteractive || echo "[gaming] WARNING: Flatpak update failed"
     echo "[gaming] Updating pygame..."
     "$GM_VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade pygame || echo "[gaming] WARNING: pygame update failed"
     echo "[gaming] Update finished"
+}
+
+ensure_settings_entry() {
+    local line="app|Gaming Mode|xterm -fa Mono -fs 12 -e sudo bash $TOOLS_DIR/gamingmode.sh|0"
+    grep -qxF "$line" "$GM_CONF" 2>/dev/null || echo "$line" >> "$GM_CONF"
 }
 
 apply_optional() {
@@ -122,6 +122,7 @@ apply_optional() {
             echo "${OPT_GROUPS[i]}|${OPT_NAMES[i]}|flatpak run ${OPT_IDS[i]}|0" >> "$GM_CONF"
         fi
     done
+    ensure_settings_entry
     echo "[gaming] Optional software applied"
 }
 
@@ -206,6 +207,7 @@ menu() {
 }
 
 ensure_classic_backup
+ensure_settings_entry
 
 case "$MODE" in
     --update)
