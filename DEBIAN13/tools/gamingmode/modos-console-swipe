@@ -381,14 +381,14 @@ def updates_items():
 
     ap = st["apt"]
     label = "System packages: unknown" if ap is None else ("System packages: up to date" if ap == 0 else "System packages: %d upgradable" % ap)
-    apt_item = item(label, APT_CMD if ap else None, True, "update", "Runs apt update and upgrade in a terminal", "apt")
+    apt_item = item(label, APT_CMD, True, "update", "Runs apt update and upgrade in a terminal", "apt")
     apt_item["check"] = "apt"
     items.append(apt_item)
 
     if os.path.exists(UPDATER):
         mo = st["modos"]
         label = "1002xTOOLS: unknown" if mo is None else ("1002xTOOLS: up to date" if not mo else "1002xTOOLS: update available")
-        modos_item = item(label, MODOS_CMD if mo else None, True, "update", "Runs 1002xUPDATES in a terminal", "modos")
+        modos_item = item(label, MODOS_CMD, True, "update", "Runs 1002xUPDATES in a terminal", "modos")
         modos_item["check"] = "modos"
         items.append(modos_item)
 
