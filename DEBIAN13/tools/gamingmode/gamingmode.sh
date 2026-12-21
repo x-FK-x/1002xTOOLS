@@ -53,7 +53,7 @@ backup_launcher() {
 
 restart_session() {
     echo "[gaming] Session restart scheduled, waits for open terminal windows"
-    setsid bash -c "sleep 20; while pgrep -x xterm >/dev/null; do sleep 5; done; pkill -f '/usr/local/bin/modos-console\$'" >/dev/null 2>&1 < /dev/null &
+    setsid bash -c "sleep 20; while pgrep -x xterm >/dev/null; do sleep 5; done; systemctl restart lightdm" >/dev/null 2>&1 < /dev/null &
 }
 
 restore_launcher() {
@@ -144,13 +144,7 @@ else
     ask_user
 fi
 
-SUMS_NOW=$(cd "$TOOLS_DIR" && sha256sum modos-console-* 2>/dev/null)
-SUMS_OLD=$(cat "$DESIGN_SUMS" 2>/dev/null)
-mkdir -p "$(dirname "$DESIGN_SUMS")"
-printf '%s\n' "$SUMS_NOW" > "$DESIGN_SUMS"
-if [[ "$LAUNCHER_CHANGED" == 1 || "$SUMS_NOW" != "$SUMS_OLD" ]]; then
-    restart_session
-fi
+restart_session
 
 echo "[gaming] Update finished"
 exit 0
