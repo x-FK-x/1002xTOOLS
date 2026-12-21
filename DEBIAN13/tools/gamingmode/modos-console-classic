@@ -108,9 +108,23 @@ def item(label, cmd=None, bridge=False, group="menu", sub="", icon=None):
     }
 
 
+def flatpak_icon(app):
+    for base in (os.path.join(HOME, ".local/share/flatpak"), "/var/lib/flatpak"):
+        for size in ("256x256", "128x128", "scalable", "512x512", "64x64"):
+            hits = glob.glob(os.path.join(base, "exports/share/icons/hicolor", size, "apps", app + ".*"))
+            if hits:
+                return hits[0]
+    return None
+
+
 def load_icon(name):
     if name not in ICON_CACHE:
         path = next((p for p in (os.path.join(d, name + ".png") for d in (GAMING_ICON_DIR, ICON_DIR)) if os.path.exists(p)), None)
+        store_app = {"steam": "com.valvesoftware.Steam", "lutris": "net.lutris.Lutris", "heroic": "com.heroicgameslauncher.hgl"}.get(name)
+        if store_app and not path:
+            path = flatpak_icon(store_app)
+        if name.count(".") >= 2 and not path:
+            path = flatpak_icon(name) or next((p for p in (os.path.join(d, "emulator.png") for d in (GAMING_ICON_DIR, ICON_DIR)) if os.path.exists(p)), None)
         surf = None
         if path:
             try:
@@ -137,6 +151,32 @@ def initials(label):
     return (words[0][0] + words[1][0]).upper()
 
 
+GAMING_OPTIONS = "/etc/modos/tools/gamingmode/gaming.txt"
+INSTALL_CMD = r"""timeout 15 xdotool search --sync --class XTerm windowfocus >/dev/null 2>&1 & xterm -fa Mono -fs 12 -e bash -c 'flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo; flatpak install --user -y flathub %s; echo; read -p "Press Enter to close" _'"""
+
+
+def optional_items(known):
+    items = []
+    try:
+        with open(GAMING_OPTIONS, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return items
+    for line in lines:
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) != 4 or parts[0] != "optional":
+            continue
+        app, name, group = parts[1:]
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", app) or any(app in k["cmd"].split() for k in known):
+            continue
+        icon = app
+        if any(os.path.isdir(os.path.join(base, "app", app, "current")) for base in (os.path.join(HOME, ".local/share/flatpak"), "/var/lib/flatpak")):
+            items.append(item(name, "flatpak run " + app, False, group, "Installed", icon))
+        else:
+            items.append(item("Install " + name, INSTALL_CMD % app, False, group, "Not installed", icon))
+    return items
+
+
 def app_list():
     items = []
     try:
@@ -147,6 +187,7 @@ def app_list():
                     items.append(item(parts[1], parts[2], parts[3] == "1", parts[0], "Installed", "emulator" if parts[0] == "emulator" else None))
     except OSError:
         pass
+    items += optional_items(items)
     return items
 
 
@@ -677,6 +718,10 @@ def main():
                 screen = open_screen()
                 pads = init_joysticks()
                 start_refresh()
+                ICON_CACHE.clear()
+                if title in ("Emulators", "Apps"):
+                    current = submenu("@" + title.lower())
+                    sel = min(sel, len(current) - 1)
                 message = err or ""
                 message_ok = err is None
                 message_until = time.time() + 4 if err else 0.0
