@@ -471,18 +471,34 @@ else
     whiptail --title "Updater" --msgbox "resolv.conf not found in folder." 10 50
 fi
 
-if [[ -f "$EXTRACTED_DIR/tools/gaming.txt" ]]; then
-    cp -f "$EXTRACTED_DIR/tools/gaming.txt" "$TARGET_TOOLS_DIR/gaming.txt"
-    log "Copied gaming.txt to $TARGET_TOOLS_DIR/gaming.txt"
+GM_DIR="$TARGET_TOOLS_DIR/gamingmode"
+
+if [[ -e /usr/local/bin/modos-console ]]; then
+    if [[ -d "$EXTRACTED_DIR/tools/gamingmode" ]]; then
+        rm -rf "$GM_DIR"
+        mkdir -p "$GM_DIR"
+        for f in "$EXTRACTED_DIR/tools/gamingmode/"*; do
+            [ -f "$f" ] || continue
+            cp -f "$f" "$GM_DIR/"
+            chmod +x "$GM_DIR/$(basename "$f")"
+            log "Copied $(basename "$f") to $GM_DIR/"
+        done
+        if [[ -f "$GM_DIR/gamingmode.sh" ]]; then
+            log "Gaming Mode detected, updating components..."
+            bash "$GM_DIR/gamingmode.sh" --update 2>&1 | tee -a "$LOG_FILE"
+        fi
+    else
+        log "gamingmode folder not found in repo, Gaming Mode not updated"
+    fi
+else
+    if [[ -d "$GM_DIR" ]]; then
+        rm -rf "$GM_DIR"
+        log "Gaming Mode not installed, removed $GM_DIR"
+    fi
 fi
 
 sudo find "$SCRIPT_DIR" -type f -name "*.sh" -exec chmod +x {} +
 sudo find "$SCRIPT_DIR" -type f -name "*.sh" -exec dos2unix {} +
-
-if [[ -e /usr/local/bin/modos-console && -f "$TARGET_TOOLS_DIR/gamingmode.sh" ]]; then
-    log "Gaming Mode detected, updating components..."
-    bash "$TARGET_TOOLS_DIR/gamingmode.sh" --update 2>&1 | tee -a "$LOG_FILE"
-fi
 
 rm -rf "$TMP_DIR"
 log "Temporary files cleaned."
