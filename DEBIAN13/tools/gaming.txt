@@ -1,0 +1,5 @@
+# Optional software for MODOS Gaming Mode
+# Format: flatpak-id|Display name|group
+# group: emulator or app
+org.libretro.RetroArch|RetroArch|emulator
+org.ppsspp.PPSSPP|PPSSPP|emulator

@@ -52,13 +52,21 @@ clear
 
 echo "Checking Debian updates..."
 sudo apt update
+if ! command -v whiptail &>/dev/null; then
+    sudo apt install -y whiptail
+fi
 
 if apt-get -s upgrade | grep -q "^Inst"; then
-    echo "Updates found! Installing now..."
-    sleep 2
-    sudo apt upgrade -y && sudo apt autoremove --purge -y && sudo apt autoclean
-    clear
-    echo "Debian updates finished"
+    echo "Debian updates available."
+    if whiptail --title "Debian Updates" --yesno "Debian updates are available.\n\nInstall them now?" 10 60; then
+        echo "Installing Debian updates..."
+        sleep 2
+        sudo apt upgrade -y && sudo apt autoremove --purge -y && sudo apt autoclean
+        clear
+        echo "Debian updates finished"
+    else
+        echo "Debian updates skipped"
+    fi
 else
     echo "No updates found"
 fi
@@ -463,8 +471,18 @@ else
     whiptail --title "Updater" --msgbox "resolv.conf not found in folder." 10 50
 fi
 
+if [[ -f "$EXTRACTED_DIR/tools/gaming.txt" ]]; then
+    cp -f "$EXTRACTED_DIR/tools/gaming.txt" "$TARGET_TOOLS_DIR/gaming.txt"
+    log "Copied gaming.txt to $TARGET_TOOLS_DIR/gaming.txt"
+fi
+
 sudo find "$SCRIPT_DIR" -type f -name "*.sh" -exec chmod +x {} +
 sudo find "$SCRIPT_DIR" -type f -name "*.sh" -exec dos2unix {} +
+
+if [[ -e /usr/local/bin/modos-console && -f "$TARGET_TOOLS_DIR/gamingmode.sh" ]]; then
+    log "Gaming Mode detected, updating components..."
+    bash "$TARGET_TOOLS_DIR/gamingmode.sh" --update 2>&1 | tee -a "$LOG_FILE"
+fi
 
 rm -rf "$TMP_DIR"
 log "Temporary files cleaned."
