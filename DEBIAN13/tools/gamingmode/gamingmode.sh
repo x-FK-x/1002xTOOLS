@@ -25,11 +25,12 @@ UPDATER_SUDO=/etc/sudoers.d/modos-updater
 ensure_updater_sudo() {
     local user="${SUDO_USER:-}"
     [[ -n "$user" && "$user" != root ]] || { echo "[gaming] WARNING: no sudo user, updater sudo rule not written"; return 0; }
-    local rule="$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/updater.sh"
-    if [[ -f "$UPDATER_SUDO" ]] && grep -qxF "$rule" "$UPDATER_SUDO"; then
+    local rules="$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/updater.sh
+$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/gamingmode/gamingmode.sh"
+    if [[ -f "$UPDATER_SUDO" ]] && [[ "$(cat "$UPDATER_SUDO")" == "$rules" ]]; then
         return 0
     fi
-    printf '%s\n' "$rule" > "$UPDATER_SUDO"
+    printf '%s\n' "$rules" > "$UPDATER_SUDO"
     chmod 440 "$UPDATER_SUDO"
     if visudo -cf "$UPDATER_SUDO" >/dev/null 2>&1; then
         echo "[gaming] Updater runs without password for $user"
