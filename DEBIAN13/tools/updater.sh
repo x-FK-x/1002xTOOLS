@@ -52,13 +52,21 @@ clear
 
 echo "Checking Debian updates..."
 sudo apt update
+if ! command -v whiptail &>/dev/null; then
+    sudo apt install -y whiptail
+fi
 
 if apt-get -s upgrade | grep -q "^Inst"; then
-    echo "Updates found! Installing now..."
-    sleep 2
-    sudo apt upgrade -y && sudo apt autoremove --purge -y && sudo apt autoclean
-    clear
-    echo "Debian updates finished"
+    echo "Debian updates available."
+    if whiptail --title "Debian Updates" --yesno "Debian updates are available.\n\nInstall them now?" 10 60; then
+        echo "Installing Debian updates..."
+        sleep 2
+        sudo apt upgrade -y && sudo apt autoremove --purge -y && sudo apt autoclean
+        clear
+        echo "Debian updates finished"
+    else
+        echo "Debian updates skipped"
+    fi
 else
     echo "No updates found"
 fi
@@ -118,7 +126,6 @@ if ! command -v bc &> /dev/null; then
         exit 1
     fi
 fi
-
 
 grep -q 'APT::Periodic::Update-Package-Lists "1";' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null && grep -q 'APT::Periodic::Unattended-Upgrade "1";' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null && sudo apt-get update && sudo apt-get install -y unattended-upgrades
 
@@ -462,6 +469,32 @@ if [[ -f "$EXTRACTED_DIR/tools/resolv.conf" ]]; then
 else
     log "resolv.conf not found in folder."
     whiptail --title "Updater" --msgbox "resolv.conf not found in folder." 10 50
+fi
+
+GM_DIR="$TARGET_TOOLS_DIR/gamingmode"
+
+if [[ -e /usr/local/bin/modos-console ]]; then
+    if [[ -d "$EXTRACTED_DIR/tools/gamingmode" ]]; then
+        rm -rf "$GM_DIR"
+        mkdir -p "$GM_DIR"
+        for f in "$EXTRACTED_DIR/tools/gamingmode/"*; do
+            [ -f "$f" ] || continue
+            cp -f "$f" "$GM_DIR/"
+            chmod +x "$GM_DIR/$(basename "$f")"
+            log "Copied $(basename "$f") to $GM_DIR/"
+        done
+        if [[ -f "$GM_DIR/gamingmode.sh" ]]; then
+            log "Gaming Mode detected, updating components..."
+            bash "$GM_DIR/gamingmode.sh" --update 2>&1 | tee -a "$LOG_FILE"
+        fi
+    else
+        log "gamingmode folder not found in repo, Gaming Mode not updated"
+    fi
+else
+    if [[ -d "$GM_DIR" ]]; then
+        rm -rf "$GM_DIR"
+        log "Gaming Mode not installed, removed $GM_DIR"
+    fi
 fi
 
 sudo find "$SCRIPT_DIR" -type f -name "*.sh" -exec chmod +x {} +
