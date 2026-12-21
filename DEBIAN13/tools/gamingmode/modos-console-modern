@@ -52,7 +52,6 @@ COMPONENTS = [
 ]
 APT_CMD = r"""timeout 15 xdotool search --sync --class XTerm windowfocus >/dev/null 2>&1 & xterm -fa Mono -fs 12 -e bash -c 'sudo apt-get update && sudo apt-get -y upgrade && sudo apt-get -y autoremove; echo; read -p "Press Enter to close" _'"""
 MODOS_CMD = r"""timeout 15 xdotool search --sync --class XTerm windowfocus >/dev/null 2>&1 & xterm -fa Mono -fs 12 -e bash -c 'sudo apt-get -y install dos2unix >/dev/null 2>&1; sudo dos2unix /etc/modos/tools/updater.sh && sudo bash /etc/modos/tools/updater.sh; echo; read -p "Press Enter to close" _'"""
-GAMINGMODE_CMD = r"""timeout 15 xdotool search --sync --class XTerm windowfocus >/dev/null 2>&1 & xterm -fa Mono -fs 12 -e bash -c 'sudo bash /etc/modos/tools/gamingmode/gamingmode.sh --update; echo; read -p "Press Enter to close" _'"""
 STATUS = {"apt": None, "flatpak": None, "modos": None, "modos_detail": ""}
 STATUS_LOCK = threading.Lock()
 REFRESH_LOCK = threading.Lock()
@@ -389,7 +388,7 @@ def updates_items():
     if os.path.exists(UPDATER):
         mo = st["modos"]
         label = "1002xTOOLS: unknown" if mo is None else ("1002xTOOLS: up to date" if not mo else "1002xTOOLS: update available")
-        modos_item = item(label, MODOS_CMD if mo else GAMINGMODE_CMD, True, "update", "Runs 1002xUPDATES in a terminal", "modos")
+        modos_item = item(label, MODOS_CMD, True, "update", "Runs 1002xUPDATES in a terminal", "modos")
         modos_item["check"] = "modos"
         items.append(modos_item)
 

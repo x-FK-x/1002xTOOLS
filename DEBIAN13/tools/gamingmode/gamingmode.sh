@@ -25,8 +25,7 @@ UPDATER_SUDO=/etc/sudoers.d/modos-updater
 ensure_updater_sudo() {
     local user="${SUDO_USER:-}"
     [[ -n "$user" && "$user" != root ]] || { echo "[gaming] WARNING: no sudo user, updater sudo rule not written"; return 0; }
-    local rules="$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/updater.sh
-$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/gamingmode/gamingmode.sh"
+    local rules="$user ALL=(root) NOPASSWD: /usr/bin/bash /etc/modos/tools/updater.sh"
     if [[ -f "$UPDATER_SUDO" ]] && [[ "$(cat "$UPDATER_SUDO")" == "$rules" ]]; then
         return 0
     fi
