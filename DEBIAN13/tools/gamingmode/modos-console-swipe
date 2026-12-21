@@ -1,0 +1,745 @@
+#!/opt/modos/venv/bin/python3
+import glob
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+import urllib.request
+
+import pygame
+
+APPS_CONF = "/etc/modos/console/apps.conf"
+BRIDGE = "/usr/local/bin/modos-inputbridge"
+ICON_DIR = "/usr/share/modos/icons"
+GAMING_ICON_DIR = "/etc/modos/tools/gamingmode"
+HOME = os.path.expanduser("~")
+BG_TOP = (22, 25, 34)
+BG_BOT = (8, 9, 13)
+CARD = (24, 27, 37)
+CARD_HI = (34, 40, 56)
+ACCENT = (86, 140, 255)
+TEXT = (238, 241, 247)
+MUTED = (132, 139, 156)
+WARN = (250, 190, 70)
+OK = (120, 215, 150)
+ERR = (240, 115, 115)
+PALETTE = [
+    (224, 165, 38), (58, 166, 85), (88, 101, 242), (123, 92, 255),
+    (42, 93, 176), (200, 80, 90), (30, 140, 150), (150, 110, 60),
+]
+GROUP_COLORS = {
+    "store": (60, 110, 170),
+    "emulator": (58, 140, 100),
+    "app": (88, 101, 242),
+    "update": (58, 166, 85),
+    "system": (85, 85, 98),
+    "menu": (200, 150, 40),
+}
+BATTERY_CACHE = {"time": 0.0, "text": ""}
+ICON_CACHE = {}
+GRADIENT = {}
+UPDATER = "/etc/modos/tools/updater.sh"
+DEV_FILE = "/etc/modos/dev.txt"
+DEV_URL = "https://raw.githubusercontent.com/x-FK-x/1002xTOOLS/modos/DEBIAN13/dev.txt"
+COMPONENTS = [
+    ("1002xTOOLS", "/etc/modos/dev.txt", DEV_URL),
+]
+APT_CMD = r"""timeout 15 xdotool search --sync --class XTerm windowfocus >/dev/null 2>&1 & xterm -fa Mono -fs 12 -e bash -c 'sudo apt-get update && sudo apt-get -y upgrade && sudo apt-get -y autoremove; echo; read -p "Press Enter to close" _'"""
+MODOS_CMD = r"""timeout 15 xdotool search --sync --class XTerm windowfocus >/dev/null 2>&1 & xterm -fa Mono -fs 12 -e bash -c 'sudo apt-get -y install dos2unix >/dev/null 2>&1; sudo dos2unix /etc/modos/tools/updater.sh && sudo bash /etc/modos/tools/updater.sh; echo; read -p "Press Enter to close" _'"""
+STATUS = {"apt": None, "flatpak": None, "modos": None, "modos_detail": ""}
+STATUS_LOCK = threading.Lock()
+REFRESH_LOCK = threading.Lock()
+
+
+DESIGN_CONF = os.path.join(os.path.expanduser("~"), ".config/modos-console/design")
+DESIGN_PATHS = {
+    "classic": "/usr/local/bin/modos-console",
+    "modern": "/etc/modos/tools/gamingmode/modos-console-modern",
+    "swipe": "/etc/modos/tools/gamingmode/modos-console-swipe",
+}
+DESIGN_NAMES = [("classic", "Classic"), ("modern", "Modern"), ("swipe", "Swipe")]
+
+
+def design_available(cid):
+    p = DESIGN_PATHS[cid]
+    return os.path.isfile(p) and os.access(p, os.X_OK)
+
+
+def design_current():
+    try:
+        with open(DESIGN_CONF, encoding="utf-8") as f:
+            cid = f.read().strip()
+    except OSError:
+        return "classic"
+    return cid if cid in DESIGN_PATHS and design_available(cid) else "classic"
+
+
+def design_switch(cid):
+    os.makedirs(os.path.dirname(DESIGN_CONF), exist_ok=True)
+    with open(DESIGN_CONF, "w", encoding="utf-8") as f:
+        f.write(cid + "\n")
+    path = DESIGN_PATHS[cid]
+    os.environ["MODOS_DESIGN_ACTIVE"] = cid
+    pygame.quit()
+    os.execv(path, [path])
+
+
+def design_hook(own):
+    if os.environ.get("MODOS_DESIGN_ACTIVE"):
+        return
+    cur = design_current()
+    if cur != own:
+        os.environ["MODOS_DESIGN_ACTIVE"] = cur
+        os.execv(DESIGN_PATHS[cur], [DESIGN_PATHS[cur]])
+
+
+
+def item(label, cmd=None, bridge=False, group="menu", sub="", icon=None):
+    return {
+        "label": label,
+        "cmd": cmd,
+        "bridge": bridge,
+        "group": group,
+        "sub": sub,
+        "icon": icon or re.sub(r"[^a-z0-9]", "", label.lower()),
+        "check": None,
+    }
+
+
+def load_icon(name):
+    if name not in ICON_CACHE:
+        path = next((p for p in (os.path.join(d, name + ".png") for d in (GAMING_ICON_DIR, ICON_DIR)) if os.path.exists(p)), None)
+        surf = None
+        if path:
+            try:
+                surf = pygame.image.load(path)
+            except pygame.error:
+                surf = None
+        ICON_CACHE[name] = surf
+    return ICON_CACHE[name]
+
+
+def tile_color(it):
+    if it["group"] == "game":
+        digest = hashlib.md5(it["label"].encode("utf-8")).digest()
+        return PALETTE[digest[0] % len(PALETTE)]
+    return GROUP_COLORS.get(it["group"], ACCENT)
+
+
+def initials(label):
+    words = re.findall(r"[A-Za-z0-9]+", label)
+    if not words:
+        return "?"
+    if len(words) == 1:
+        return words[0][:2].upper()
+    return (words[0][0] + words[1][0]).upper()
+
+
+def app_list():
+    items = []
+    try:
+        with open(APPS_CONF, encoding="utf-8") as f:
+            for line in f:
+                parts = [p.strip() for p in line.strip().split("|")]
+                if len(parts) == 4 and parts[0] and parts[1] and parts[2]:
+                    items.append(item(parts[1], parts[2], parts[3] == "1", parts[0], "Installed", "emulator" if parts[0] == "emulator" else None))
+    except OSError:
+        pass
+    return items
+
+
+def steam_games():
+    bases = [
+        os.path.join(HOME, ".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+        os.path.join(HOME, ".local/share/Steam"),
+    ]
+    roots = []
+    for base in bases:
+        if not os.path.isdir(base):
+            continue
+        roots.append((os.path.join(base, "steamapps"), ".var/app" in base))
+        lib = os.path.join(base, "steamapps", "libraryfolders.vdf")
+        try:
+            with open(lib, encoding="utf-8", errors="replace") as f:
+                for path in re.findall(r'"path"\s+"([^"]+)"', f.read()):
+                    roots.append((os.path.join(path, "steamapps"), ".var/app" in base))
+        except OSError:
+            pass
+    games = []
+    seen = set()
+    for root, is_flatpak in roots:
+        prefix = "flatpak run com.valvesoftware.Steam" if is_flatpak else "steam"
+        for manifest in glob.glob(os.path.join(root, "appmanifest_*.acf")):
+            try:
+                with open(manifest, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            appid = re.search(r'"appid"\s+"(\d+)"', text)
+            name = re.search(r'"name"\s+"([^"]+)"', text)
+            if not (appid and name) or appid.group(1) in seen:
+                continue
+            seen.add(appid.group(1))
+            games.append(item(name.group(1), "%s steam://rungameid/%s" % (prefix, appid.group(1)), False, "game", "Steam", "steam"))
+    return games
+
+
+def lutris_games():
+    candidates = [
+        (os.path.join(HOME, ".var/app/net.lutris.Lutris/data/lutris/pga.db"), "flatpak run net.lutris.Lutris"),
+        (os.path.join(HOME, ".local/share/lutris/pga.db"), "lutris"),
+    ]
+    games = []
+    for path, prefix in candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            con = sqlite3.connect(path)
+            rows = con.execute("SELECT id, name FROM games WHERE installed = 1 ORDER BY name").fetchall()
+            con.close()
+        except sqlite3.Error:
+            continue
+        for gid, name in rows:
+            if name:
+                games.append(item(name, "%s lutris:rungameid/%s" % (prefix, gid), True, "game", "Lutris", "lutris"))
+    return games
+
+
+def heroic_games():
+    base = os.path.join(HOME, ".var/app/com.heroicgameslauncher.hgl/config/heroic")
+    sources = [
+        ("legendary", os.path.join(base, "store_cache/legendary_library.json"), "Epic"),
+        ("gog", os.path.join(base, "gog_store/library.json"), "GOG"),
+    ]
+    games = []
+    for runner, path, store in sources:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        entries = data.get("library", data.get("games", [])) if isinstance(data, dict) else data
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or not entry.get("is_installed"):
+                continue
+            app = entry.get("app_name")
+            title = entry.get("title")
+            if app and title:
+                games.append(item(title, "flatpak run com.heroicgameslauncher.hgl heroic://launch/%s/%s" % (runner, app), True, "game", store, "heroic"))
+    return games
+
+
+def all_games():
+    games = steam_games() + lutris_games() + heroic_games()
+    return sorted(games, key=lambda g: g["label"].lower())
+
+
+def stores():
+    return [
+        item("Steam Big Picture", "flatpak run com.valvesoftware.Steam -bigpicture", True, "store", "Valve", "steam"),
+        item("Steam Desktop", "flatpak run com.valvesoftware.Steam", True, "store", "Keyboard and mouse only (no gamepad)", "steam"),
+        item("Lutris", "flatpak run net.lutris.Lutris", True, "store", "Keyboard and mouse only (no gamepad)", "lutris"),
+        item("Heroic", "flatpak run com.heroicgameslauncher.hgl", True, "store", "Epic and GOG", "heroic"),
+    ]
+
+
+def check_apt():
+    try:
+        r = subprocess.run(["apt-get", "-s", "upgrade"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return len([line for line in r.stdout.splitlines() if line.startswith("Inst ")])
+
+
+def check_flatpak():
+    try:
+        r = subprocess.run(["flatpak", "remote-ls", "--updates", "--user"], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        log("flatpak check failed: %s" % e)
+        return None
+    if r.returncode != 0:
+        log("flatpak check rc %s: %s" % (r.returncode, r.stderr.strip()[:300]))
+        return None
+    return len([line for line in r.stdout.splitlines() if line.strip()])
+
+
+def version_tuple(text):
+    nums = re.findall(r"\d+", text or "")
+    return tuple(int(n) for n in nums) if nums else None
+
+
+def fetch_remote(url):
+    try:
+        r = subprocess.run(["curl", "-fsL", "--max-time", "15", url], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout
+    except OSError:
+        pass
+    try:
+        return urllib.request.urlopen(url, timeout=15).read().decode("utf-8", "replace")
+    except Exception as e:
+        log("remote failed %s: %s" % (url, e))
+        return None
+
+
+def read_local(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def check_modos():
+    if not os.path.exists(UPDATER):
+        return None, ""
+    found = []
+    checked = 0
+    for name, local_path, url in COMPONENTS:
+        local_text = read_local(local_path)
+        if local_text is None:
+            continue
+        remote_text = fetch_remote(url)
+        if remote_text is None:
+            continue
+        local_v = version_tuple(local_text.splitlines()[0] if local_text.strip() else "")
+        remote_v = version_tuple(remote_text.splitlines()[0] if remote_text.strip() else "")
+        if local_v is None or remote_v is None:
+            log("%s: version unreadable" % name)
+            continue
+        checked += 1
+        if remote_v > local_v:
+            found.append(name)
+    if checked == 0:
+        return None, ""
+    return bool(found), ", ".join(found)
+
+
+def refresh_status():
+    if not REFRESH_LOCK.acquire(blocking=False):
+        return
+    try:
+        modos, detail = check_modos()
+        result = {"apt": check_apt(), "flatpak": check_flatpak(), "modos": modos, "modos_detail": detail}
+        with STATUS_LOCK:
+            STATUS.update(result)
+    finally:
+        REFRESH_LOCK.release()
+
+
+def start_refresh():
+    threading.Thread(target=refresh_status, daemon=True).start()
+
+
+def periodic_refresh():
+    while True:
+        refresh_status()
+        with STATUS_LOCK:
+            unknown = any(v is None for v in STATUS.values())
+        time.sleep(60 if unknown else 900)
+
+
+def has_updates():
+    with STATUS_LOCK:
+        st = dict(STATUS)
+    return bool(st["apt"]) or bool(st["flatpak"]) or bool(st["modos"])
+
+
+def badge_for(it):
+    if it["cmd"] == "@updates":
+        return has_updates()
+    if it["check"]:
+        with STATUS_LOCK:
+            return bool(STATUS.get(it["check"]))
+    return False
+
+
+def updates_items():
+    with STATUS_LOCK:
+        st = dict(STATUS)
+    items = []
+
+    fp = st["flatpak"]
+    label = "Flatpak apps: unknown" if fp is None else ("Flatpak apps: up to date" if fp == 0 else "Flatpak apps: %d update(s)" % fp)
+    flat = item(label, "flatpak update --user -y --noninteractive", False, "update", "Installs all user flatpak updates", "flatpak")
+    flat["check"] = "flatpak"
+    items.append(flat)
+
+    ap = st["apt"]
+    label = "System packages: unknown" if ap is None else ("System packages: up to date" if ap == 0 else "System packages: %d upgradable" % ap)
+    apt_item = item(label, APT_CMD if ap else None, True, "update", "Runs apt update and upgrade in a terminal", "apt")
+    apt_item["check"] = "apt"
+    items.append(apt_item)
+
+    if os.path.exists(UPDATER):
+        mo = st["modos"]
+        label = "1002xTOOLS: unknown" if mo is None else ("1002xTOOLS: up to date" if not mo else "1002xTOOLS: update available")
+        modos_item = item(label, MODOS_CMD if mo else None, True, "update", "Runs 1002xUPDATES in a terminal, password needs keyboard", "modos")
+        modos_item["check"] = "modos"
+        items.append(modos_item)
+
+    items.append(item("Check now", "@refresh", False, "update", "Refresh all update checks", "refresh"))
+    return items
+
+
+def empty(label):
+    return item(label, None, False, "menu", "")
+
+
+def root_items():
+    apps = app_list()
+    items = [
+        item("Games", "@games", False, "menu", "Steam, Lutris and Heroic libraries"),
+        item("Stores", "@stores", False, "menu", "Steam, Lutris and Heroic"),
+        item("Design", "@design", False, "menu", "Launcher style"),
+    ]
+    if any(a["group"] == "emulator" for a in apps):
+        items.append(item("Emulators", "@emulators", False, "menu", "Installed emulators", "emulator"))
+    if any(a["group"] == "app" for a in apps):
+        items.append(item("Apps", "@apps", False, "menu", "Installed apps"))
+    items += [
+        item("Updates", "@updates", False, "menu", "Flatpak, apt and 1002xTOOLS"),
+        item("Desktop Mode", os.path.join(HOME, ".fluxbox/startup"), False, "system", "Fluxbox desktop", "desktop"),
+        item("Reboot", "systemctl reboot", False, "system", "Restart the system"),
+        item("Shutdown", "systemctl poweroff", False, "system", "Power off"),
+    ]
+    return items
+
+
+def submenu(cmd):
+    if cmd == "@games":
+        return all_games() or [empty("No installed games found")]
+    if cmd == "@stores":
+        return stores()
+    if cmd == "@emulators":
+        return [a for a in app_list() if a["group"] == "emulator"] or [empty("No emulators installed")]
+    if cmd == "@apps":
+        return [a for a in app_list() if a["group"] == "app"] or [empty("No apps installed")]
+    if cmd == "@updates":
+        return updates_items()
+    if cmd == "@design":
+        cur = design_current()
+        return [item(("> " if c == cur else "  ") + name, "@set:" + c, False, "menu", "Active" if c == cur else "") for c, name in DESIGN_NAMES if design_available(c)] or [empty("No designs installed")]
+    return [empty("Nothing here")]
+
+
+LOG_FILE = os.path.join(HOME, ".cache/modos-console.log")
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (time.strftime("%H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def flatpak_app_id(cmd):
+    parts = shlex.split(cmd)
+    if "flatpak" not in parts or "run" not in parts:
+        return None
+    for p in parts[parts.index("run") + 1:]:
+        if not p.startswith("-") and "." in p and ":" not in p and "/" not in p:
+            return p
+    return None
+
+
+FLATPAK_WAIT_LIMIT = 12 * 3600
+
+
+def wait_flatpak(app):
+    time.sleep(3)
+    deadline = time.time() + FLATPAK_WAIT_LIMIT
+    while time.time() < deadline:
+        try:
+            r = subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError) as e:
+            log("flatpak ps failed: %s" % e)
+            return
+        if app not in r.stdout.split():
+            return
+        time.sleep(3)
+    log("wait_flatpak timed out for %s" % app)
+
+
+def run_entry(cmd, bridge):
+    binary = shlex.split(cmd)[0]
+    if shutil.which(binary) is None and not os.path.exists(binary):
+        log("missing binary: %s" % binary)
+        return "%s is not installed" % binary
+    bridge_proc = None
+    if bridge and os.path.exists(BRIDGE):
+        bridge_proc = subprocess.Popen([BRIDGE])
+    log("start: %s" % cmd)
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as logf:
+            rc = subprocess.run(cmd, shell=True, stdout=logf, stderr=subprocess.STDOUT).returncode
+        log("exit %s: %s" % (rc, cmd))
+        app = flatpak_app_id(cmd)
+        if app:
+            wait_flatpak(app)
+            log("instance closed: %s" % app)
+    finally:
+        if bridge_proc:
+            bridge_proc.terminate()
+    return None
+
+
+def battery_text():
+    now = time.time()
+    if now - BATTERY_CACHE["time"] < 30:
+        return BATTERY_CACHE["text"]
+    text = ""
+    for base in sorted(glob.glob("/sys/class/power_supply/*")):
+        try:
+            with open(os.path.join(base, "type"), encoding="utf-8") as f:
+                if f.read().strip() != "Battery":
+                    continue
+            with open(os.path.join(base, "capacity"), encoding="utf-8") as f:
+                level = f.read().strip()
+            with open(os.path.join(base, "status"), encoding="utf-8") as f:
+                status = f.read().strip()
+        except OSError:
+            continue
+        text = "%s%%%s" % (level, "+" if status == "Charging" else "")
+        break
+    BATTERY_CACHE["time"] = now
+    BATTERY_CACHE["text"] = text
+    return text
+
+
+def open_screen():
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    pygame.mouse.set_visible(False)
+    return screen
+
+
+def init_joysticks():
+    pads = []
+    for i in range(pygame.joystick.get_count()):
+        j = pygame.joystick.Joystick(i)
+        j.init()
+        pads.append(j)
+    return pads
+
+
+CAR_SPACING = 330
+CAR_BIG = 340.0
+CAR_SMALL = 250.0
+CAR_WHITE = (255, 255, 255)
+CAR_MUTED = (205, 210, 220)
+CAR_STATE = {"cam": None, "bg": None}
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def lerp_color(a, b, t):
+    return tuple(int(lerp(a[i], b[i], t)) for i in range(3))
+
+
+def dim(color, factor):
+    return tuple(int(c * factor) for c in color)
+
+
+def car_tile(screen, cx, cy, size, it, font, focused):
+    base = tile_color(it)
+    color = base if focused else dim(base, 0.5)
+    rect = pygame.Rect(0, 0, int(size), int(size))
+    rect.center = (int(cx), int(cy))
+    pygame.draw.rect(screen, color, rect, border_radius=26)
+    icon = load_icon(it["icon"])
+    if icon:
+        inner = rect.inflate(-int(size * 0.3), -int(size * 0.3))
+        scaled = pygame.transform.smoothscale(icon, (inner.w, inner.h))
+        screen.blit(scaled, inner)
+    else:
+        text = font.render(initials(it["label"]), True, CAR_WHITE)
+        screen.blit(text, text.get_rect(center=rect.center))
+    if focused:
+        pygame.draw.rect(screen, CAR_WHITE, rect, 8, border_radius=26)
+    if badge_for(it):
+        pygame.draw.circle(screen, WARN, (rect.right - 18, rect.top + 18), 16)
+        pygame.draw.circle(screen, (10, 10, 12), (rect.right - 18, rect.top + 18), 16, 3)
+
+
+def draw(screen, fonts, title, items, sel, message, message_ok):
+    big, mid, small = fonts
+    w, h = screen.get_size()
+    spacing = int(w * 0.26)
+    state = CAR_STATE
+
+    target_bg = dim(tile_color(items[sel]), 0.18)
+    if state["bg"] is None:
+        state["bg"] = target_bg
+    state["bg"] = lerp_color(state["bg"], target_bg, 0.1)
+    screen.fill(state["bg"])
+
+    target_cam = sel * spacing
+    if state["cam"] is None:
+        state["cam"] = float(target_cam)
+    state["cam"] += (target_cam - state["cam"]) * 0.2
+    cam = state["cam"]
+
+    cy = h * 0.46
+    order = []
+    for i in range(len(items)):
+        dx = i * spacing - cam
+        if abs(dx) > w / 2 + spacing:
+            continue
+        t = max(0.0, 1.0 - abs(dx) / spacing)
+        order.append((t, i, dx))
+    order.sort()
+    for t, i, dx in order:
+        car_tile(screen, w / 2 + dx, cy, lerp(CAR_SMALL, CAR_BIG, t), items[i], big, i == sel)
+
+    head = big.render(title.upper(), True, CAR_WHITE)
+    screen.blit(head, (80, 44))
+    if has_updates():
+        pygame.draw.circle(screen, WARN, (80 + head.get_width() + 30, 44 + head.get_height() // 2), 13)
+    parts = [time.strftime("%H:%M"), battery_text()]
+    clock = mid.render("   ".join(p for p in parts if p), True, CAR_MUTED)
+    screen.blit(clock, (w - 80 - clock.get_width(), 56))
+
+    cur = items[sel]
+    label_y = cy + CAR_BIG / 2 + 40
+    label = mid.render(cur["label"].upper()[:40], True, CAR_WHITE)
+    screen.blit(label, label.get_rect(center=(w / 2, label_y)))
+    if cur["sub"]:
+        sub = small.render(cur["sub"][:70], True, CAR_MUTED)
+        screen.blit(sub, sub.get_rect(center=(w / 2, label_y + 50)))
+
+    if len(items) <= 24:
+        gap = 26
+        x0 = w / 2 - (len(items) - 1) * gap / 2
+        for i in range(len(items)):
+            color = CAR_WHITE if i == sel else (90, 96, 110)
+            pygame.draw.circle(screen, color, (int(x0 + i * gap), h - 130), 7 if i == sel else 5)
+
+    hints = small.render("A  SELECT        B  BACK        LEFT / RIGHT  MOVE", True, CAR_MUTED)
+    screen.blit(hints, hints.get_rect(center=(w / 2, h - 86)))
+
+    if message:
+        surf = small.render(message, True, (10, 10, 12))
+        box = pygame.Rect(0, 0, surf.get_width() + 56, 54)
+        box.midtop = (w / 2, 130)
+        pygame.draw.rect(screen, OK if message_ok else ERR, box, border_radius=27)
+        screen.blit(surf, surf.get_rect(center=box.center))
+
+    pygame.display.flip()
+
+
+def main():
+    os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
+    pygame.init()
+    screen = open_screen()
+    pads = init_joysticks()
+    fonts = (pygame.font.Font(None, 88), pygame.font.Font(None, 50), pygame.font.Font(None, 32))
+    threading.Thread(target=periodic_refresh, daemon=True).start()
+    current = root_items()
+    title = "MODOS"
+    stack = []
+    sel = 0
+    message = ""
+    message_ok = False
+    message_until = 0.0
+    if shutil.which("flatpak") is None:
+        log("flatpak not found in PATH")
+        message = "flatpak is missing: sudo apt install flatpak"
+        message_ok = False
+        message_until = float("inf")
+    axis_latch = False
+    clock = pygame.time.Clock()
+
+    while True:
+        action = None
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_DOWN, pygame.K_RIGHT):
+                    sel = (sel + 1) % len(current)
+                elif event.key in (pygame.K_UP, pygame.K_LEFT):
+                    sel = (sel - 1) % len(current)
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    action = "select"
+                elif event.key == pygame.K_ESCAPE:
+                    action = "back"
+            elif event.type == pygame.JOYBUTTONDOWN:
+                if event.button == 0:
+                    action = "select"
+                elif event.button == 1:
+                    action = "back"
+            elif event.type == pygame.JOYDEVICEADDED:
+                pads = init_joysticks()
+            elif event.type == pygame.JOYHATMOTION:
+                x, y = event.value
+                if y == -1 or x == 1:
+                    sel = (sel + 1) % len(current)
+                elif y == 1 or x == -1:
+                    sel = (sel - 1) % len(current)
+            elif event.type == pygame.JOYAXISMOTION and event.axis == 1:
+                if abs(event.value) > 0.6 and not axis_latch:
+                    axis_latch = True
+                    sel = (sel + (1 if event.value > 0 else -1)) % len(current)
+                elif abs(event.value) < 0.3:
+                    axis_latch = False
+
+        if action == "back" and stack:
+            current, sel, title = stack.pop()
+        elif action == "select":
+            it = current[sel]
+            if it["cmd"] is None:
+                pass
+            elif it["cmd"] == "@refresh":
+                start_refresh()
+                message = "Checking for updates..."
+                message_ok = True
+                message_until = time.time() + 3
+            elif it["cmd"].startswith("@set:"):
+                design_switch(it["cmd"][5:])
+            elif it["cmd"].startswith("@"):
+                if it["cmd"] == "@updates":
+                    start_refresh()
+                stack.append((current, sel, title))
+                current = submenu(it["cmd"])
+                title = it["label"]
+                sel = 0
+            else:
+                pygame.display.quit()
+                err = run_entry(it["cmd"], it["bridge"])
+                pygame.display.init()
+                screen = open_screen()
+                pads = init_joysticks()
+                start_refresh()
+                message = err or ""
+                message_ok = err is None
+                message_until = time.time() + 4 if err else 0.0
+
+        shown = message if time.time() < message_until else ""
+        draw(screen, fonts, title, current, sel, shown, message_ok)
+        clock.tick(30)
+
+
+design_hook("swipe")
+
+
+if __name__ == "__main__":
+    import traceback
+    try:
+        main()
+    except Exception:
+        log("launcher crashed:\n%s" % traceback.format_exc())
+        subprocess.run([os.path.join(HOME, ".fluxbox/startup")])
