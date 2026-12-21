@@ -739,6 +739,8 @@ def main():
                 message_ok = err is None
                 message_until = time.time() + 4 if err else 0.0
 
+        if current and current[-1]["cmd"] == "@refresh":
+            current = updates_items()
         shown = message if time.time() < message_until else ""
         draw(screen, fonts, title, current, sel, shown, message_ok)
         clock.tick(30)

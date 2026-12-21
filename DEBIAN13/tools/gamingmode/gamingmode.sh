@@ -52,8 +52,8 @@ backup_launcher() {
 }
 
 restart_session() {
-    echo "[gaming] Session restart scheduled, waits for open terminal windows"
-    setsid bash -c "sleep 20; while pgrep -x xterm >/dev/null; do sleep 5; done; systemctl restart lightdm" >/dev/null 2>&1 < /dev/null &
+    echo "[gaming] Session restarts as soon as the update is finished"
+    setsid bash -c "sleep 5; while pgrep -f '^(/usr/bin/)?bash /etc/modos/tools/updater.sh' >/dev/null; do sleep 2; done; systemctl restart lightdm" >/dev/null 2>&1 < /dev/null &
 }
 
 restore_launcher() {
