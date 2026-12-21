@@ -4,3 +4,6 @@
 optional|org.libretro.RetroArch|RetroArch|emulator
 optional|org.ppsspp.PPSSPP|PPSSPP|emulator
 launcher|classic|Classic|
+launcher|modern|Modern|modos-console-modern
+launcher|bold|Bold|modos-console-bold
+launcher|carousel|Carousel|modos-console-carousel
