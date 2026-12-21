@@ -57,7 +57,11 @@ save_state() {
 }
 
 ask_user() {
-    local choice note=""
+    local choice note="" alt_text=""
+    local -a alt_names
+    mapfile -t alt_names < <(awk -F'|' '$1=="launcher" && $2!="classic"{print $3}' "$GM_OPTIONS" 2>/dev/null)
+    printf -v alt_text '%s, ' "${alt_names[@]}"
+    alt_text=${alt_text%, }
     if ! (exec </dev/tty) 2>/dev/null; then
         echo "[gaming] No terminal available. Skipped. Will ask again at the next update."
         return
@@ -65,7 +69,7 @@ ask_user() {
     if [[ -n "$STATE_CHOICE" ]]; then
         note="A new major release (rev $REV) is available.\n\n"
     fi
-    choice=$(whiptail --title "$TITLE" --menu "${note}Install alternative launcher designs?\n\nYes: back up the preinstalled launcher and install the updated Classic with design selector. Modern, Bold and Carousel become available.\n\nNo: keep the preinstalled launcher. No alternative designs until the next major release.\n\nSkip: decide later, ask again at the next update." 20 "$W" 3 \
+    choice=$(whiptail --title "$TITLE" --menu "${note}Install alternative launcher designs?\n\nYes: back up the preinstalled launcher and install the updated Classic with design selector. ${alt_text} become available.\n\nNo: keep the preinstalled launcher. No alternative designs until the next major release.\n\nSkip: decide later, ask again at the next update." 20 "$W" 3 \
         "yes"  "Yes, install designs" \
         "no"   "No, keep preinstalled launcher" \
         "skip" "Skip, ask again next time" \

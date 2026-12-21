@@ -17,6 +17,7 @@ import pygame
 APPS_CONF = "/etc/modos/console/apps.conf"
 BRIDGE = "/usr/local/bin/modos-inputbridge"
 ICON_DIR = "/usr/share/modos/icons"
+GAMING_ICON_DIR = "/etc/modos/tools/gamingmode"
 HOME = os.path.expanduser("~")
 BG_TOP = (22, 25, 34)
 BG_BOT = (8, 9, 13)
@@ -60,10 +61,9 @@ DESIGN_CONF = os.path.join(os.path.expanduser("~"), ".config/modos-console/desig
 DESIGN_PATHS = {
     "classic": "/usr/local/bin/modos-console",
     "modern": "/etc/modos/tools/gamingmode/modos-console-modern",
-    "bold": "/etc/modos/tools/gamingmode/modos-console-bold",
-    "carousel": "/etc/modos/tools/gamingmode/modos-console-carousel",
+    "swipe": "/etc/modos/tools/gamingmode/modos-console-swipe",
 }
-DESIGN_NAMES = [("classic", "Classic"), ("modern", "Modern"), ("bold", "Bold"), ("carousel", "Carousel")]
+DESIGN_NAMES = [("classic", "Classic"), ("modern", "Modern"), ("swipe", "Swipe")]
 
 
 def design_available(cid):
@@ -114,9 +114,9 @@ def item(label, cmd=None, bridge=False, group="menu", sub="", icon=None):
 
 def load_icon(name):
     if name not in ICON_CACHE:
-        path = os.path.join(ICON_DIR, name + ".png")
+        path = next((p for p in (os.path.join(d, name + ".png") for d in (GAMING_ICON_DIR, ICON_DIR)) if os.path.exists(p)), None)
         surf = None
-        if os.path.exists(path):
+        if path:
             try:
                 surf = pygame.image.load(path)
             except pygame.error:
@@ -148,7 +148,7 @@ def app_list():
             for line in f:
                 parts = [p.strip() for p in line.strip().split("|")]
                 if len(parts) == 4 and parts[0] and parts[1] and parts[2]:
-                    items.append(item(parts[1], parts[2], parts[3] == "1", parts[0], "Installed"))
+                    items.append(item(parts[1], parts[2], parts[3] == "1", parts[0], "Installed", "emulator" if parts[0] == "emulator" else None))
     except OSError:
         pass
     return items
@@ -404,12 +404,12 @@ def root_items():
         item("Design", "@design", False, "menu", "Launcher style"),
     ]
     if any(a["group"] == "emulator" for a in apps):
-        items.append(item("Emulators", "@emulators", False, "menu", "Installed emulators"))
+        items.append(item("Emulators", "@emulators", False, "menu", "Installed emulators", "emulator"))
     if any(a["group"] == "app" for a in apps):
         items.append(item("Apps", "@apps", False, "menu", "Installed apps"))
     items += [
         item("Updates", "@updates", False, "menu", "Flatpak, apt and 1002xTOOLS"),
-        item("Desktop Mode", os.path.join(HOME, ".fluxbox/startup"), False, "system", "Fluxbox desktop"),
+        item("Desktop Mode", os.path.join(HOME, ".fluxbox/startup"), False, "system", "Fluxbox desktop", "desktop"),
         item("Reboot", "systemctl reboot", False, "system", "Restart the system"),
         item("Shutdown", "systemctl poweroff", False, "system", "Power off"),
     ]
