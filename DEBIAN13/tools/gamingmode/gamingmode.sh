@@ -11,6 +11,8 @@ GM_STATE=/etc/modos/console/design.state
 TOOLS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_CLASSIC="$TOOLS_DIR/modos-console-classic"
 GM_OPTIONS="$TOOLS_DIR/gaming.txt"
+DESIGN_SUMS=/etc/modos/console/design.sums
+LAUNCHER_CHANGED=0
 
 [[ $EUID -eq 0 ]] || { echo "[gaming] Must run as root"; exit 1; }
 [[ -x "$GM_VENV/bin/pip" ]] || { echo "[gaming] Gaming Mode venv not found"; exit 1; }
@@ -30,9 +32,17 @@ backup_launcher() {
     install -m 755 "$GM_LAUNCHER" "$GM_CLASSIC_BAK" && echo "[gaming] Preinstalled launcher backed up to $GM_CLASSIC_BAK"
 }
 
+restart_session() {
+    echo "[gaming] Session restart scheduled, waits for open terminal windows"
+    setsid bash -c "sleep 20; while pgrep -x xterm >/dev/null; do sleep 5; done; pkill -f '/usr/local/bin/modos-console\$'" >/dev/null 2>&1 < /dev/null &
+}
+
 restore_launcher() {
     [[ -f "$GM_CLASSIC_BAK" ]] || return 0
-    install -m 755 "$GM_CLASSIC_BAK" "$GM_LAUNCHER" && echo "[gaming] Preinstalled launcher restored"
+    if cmp -s "$GM_CLASSIC_BAK" "$GM_LAUNCHER"; then
+        return 0
+    fi
+    install -m 755 "$GM_CLASSIC_BAK" "$GM_LAUNCHER" && echo "[gaming] Preinstalled launcher restored" && LAUNCHER_CHANGED=1
 }
 
 install_repo_classic() {
@@ -40,7 +50,11 @@ install_repo_classic() {
         echo "[gaming] FAILED: $REPO_CLASSIC missing"
         return 1
     fi
-    install -m 755 "$REPO_CLASSIC" "$GM_LAUNCHER" && echo "[gaming] Classic launcher with design selector installed"
+    if cmp -s "$REPO_CLASSIC" "$GM_LAUNCHER"; then
+        echo "[gaming] Classic launcher with design selector already up to date"
+        return 0
+    fi
+    install -m 755 "$REPO_CLASSIC" "$GM_LAUNCHER" && echo "[gaming] Classic launcher with design selector installed" && LAUNCHER_CHANGED=1
 }
 
 read_state() {
@@ -108,6 +122,14 @@ if [[ "$STATE_REV" == "$REV" && ( "$STATE_CHOICE" == yes || "$STATE_CHOICE" == n
     esac
 else
     ask_user
+fi
+
+SUMS_NOW=$(cd "$TOOLS_DIR" && sha256sum modos-console-* 2>/dev/null)
+SUMS_OLD=$(cat "$DESIGN_SUMS" 2>/dev/null)
+mkdir -p "$(dirname "$DESIGN_SUMS")"
+printf '%s\n' "$SUMS_NOW" > "$DESIGN_SUMS"
+if [[ "$LAUNCHER_CHANGED" == 1 || "$SUMS_NOW" != "$SUMS_OLD" ]]; then
+    restart_session
 fi
 
 echo "[gaming] Update finished"
